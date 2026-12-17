@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scam Radar: is this message a scam?</title><meta name="description" content="Paste a suspicious text, SMS or email. We check its links, phone numbers and bank details.">
+<link rel="stylesheet" href="/static/suite.css"><meta name="theme-color" content="#070709">
+<style>
+  textarea { width: 100%; min-height: 150px; resize: vertical; }
+  .verdict { display: flex; gap: 16px; align-items: center; } .verdict .label { font-size: 22px; font-weight: 700; }
+  .detail { display: block; color: var(--muted); font-size: 13px; margin-left: 1.4em; word-break: break-all; }
+  .item { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; word-break: break-all; }
+  ol.advice { margin: 0; padding-left: 20px; } ol.advice li { padding: 3px 0; }
+  #busy { display: none; } .loading #busy { display: inline; }
+</style></head>
+<body>
+<header class="bs-head"><a href="https://github.com/kozimateo/blackstar">Black Star</a><span>Everyday checks / 04</span></header>
+<main data-board="check"><div class="bs-code">Message analysis</div><h1>Scam Radar</h1>
+  <p class="muted">Paste a text message, SMS, WhatsApp or email you're not sure about. We check every link, phone number and bank account in it.</p>
+  <form id="f">
+    <textarea id="t" maxlength="20000" placeholder="Paste the whole message here…" aria-label="Message to check" required></textarea>
+    <div class="row" style="margin-top:8px">
+      <label class="muted">Your country <select id="c"><option value="">—</option><option>GR</option><option>CY</option><option>GB</option><option>US</option><option>DE</option><option>FR</option><option>ES</option><option>IT</option><option>NL</option><option>IE</option><option>PT</option><option>AT</option><option>BE</option></select></label>
+      <button class="primary" type="submit">Check message</button>
+    </div>
+  </form>
+  <p class="faint" style="font-size:12px">We don't save your message. We only count anonymous totals (country, scam type, brand) to show current scam waves.</p>
+  <p id="busy" class="muted">Checking the message and its links…</p>
+  <p id="err" class="v-dangerous"></p>
+  <section id="out" hidden>
+    <div class="card"><div class="verdict"><div class="score" id="score"></div>
+      <div class="grow"><div class="label" id="verdict"></div><div class="muted" id="kind"></div></div></div></div>
+    <h2>Why</h2><div class="card"><ul class="reasons" id="reasons"></ul></div>
+    <div id="linksbox" hidden><h2>Links</h2><div class="card" id="links"></div></div>
+    <div id="phonesbox" hidden><h2>Phone numbers</h2><div class="card" id="phones"></div></div>
+    <div id="ibansbox" hidden><h2>Bank accounts</h2><div class="card" id="ibans"></div></div>
+    <h2>What to do</h2><div class="card"><ol class="advice" id="advice"></ol></div>
+  </section>
+  <h2>Scam waves, last 30 days</h2>
+  <div class="card table-wrap"><table><thead><tr><th>Type</th><th>Pretends to be</th><th>Country</th><th>Reports</th></tr></thead><tbody id="waves"></tbody></table></div>
+</main>
+<footer>Scam Radar is a guide, not a guarantee. When in doubt, contact the company through its official app or a number you already know.</footer>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const col = v => v === "Likely scam" || v === "Dangerous" ? "var(--bad)" : v === "Be careful" || v === "Suspicious" ? "var(--warn)" : v === "Safe" || v.startsWith("No obvious") ? "var(--good)" : "var(--muted)";
+const TYPE = {parcel:"Fake delivery",bank:"Fake bank alert",government:"Fake tax/fine/toll",prize:"Fake prize",investment:"Investment scam",romance:"Romance scam",job:"Fake job",other:"Other"};
+function render(r) {
+  $("#out").hidden = false;
+  $("#score").textContent = r.score; $("#score").style.color = col(r.verdict);
+  $("#verdict").textContent = r.verdict; $("#verdict").style.color = col(r.verdict);
+  $("#kind").textContent = (r.type !== "none" ? r.type_label : "") + (r.brand ? ` · pretends to be ${r.brand}` : "");
+  $("#reasons").innerHTML = r.reasons.map(x => `<li class="${x.kind}"><span class="sign">${x.kind === "good" ? "+" : x.kind === "bad" ? "−" : "·"}</span>${esc(x.text)}${x.detail ? `<span class="detail">${esc(x.detail)}</span>` : ""}</li>`).join("") || "<li class='muted'>Nothing stood out.</li>";
+  $("#linksbox").hidden = !r.links.length;
+  $("#links").innerHTML = r.links.map(l => `<div class="item"><b style="color:${col(l.verdict)}">${esc(l.verdict)}${l.score != null ? " · " + l.score : ""}</b> ${esc(l.url)}${l.final_url !== l.url ? `<span class="detail">→ ${esc(l.final_url)}</span>` : ""}${l.top_reasons.length ? `<span class="detail">${esc(l.top_reasons.join("; "))}</span>` : ""}<span class="detail"></span></div>`).join("");
+  $("#phonesbox").hidden = !r.phones.length;
+  $("#phones").innerHTML = r.phones.map(p => `<div class="item">${esc(p.number)} <span class="muted">${esc(p.country)} · ${esc(p.type)}</span></div>`).join("");
+  $("#ibansbox").hidden = !r.ibans.length;
+  $("#ibans").innerHTML = r.ibans.map(i => `<div class="item">${esc(i.iban)} <span class="${i.valid ? "muted" : "v-dangerous"}">${esc(i.country)} · ${i.valid ? "valid number" : "invalid number"}</span></div>`).join("");
+  $("#advice").innerHTML = r.advice.map(a => `<li>${esc(a)}</li>`).join("");
+  $("#out").scrollIntoView({behavior: "smooth"});
+}
+async function waves() {
+  const j = await (await fetch("/api/scam/waves")).json();
+  $("#waves").innerHTML = j.rows.slice(0, 15).map(w => `<tr><td>${esc(TYPE[w.type] || w.type)}</td><td>${esc(w.brand || "—")}</td><td>${esc(w.country)}</td><td class="mono">${w.count}</td></tr>`).join("") || "<tr><td colspan=4 class='muted'>No reports yet.</td></tr>";
+}
+$("#f").addEventListener("submit", async e => {
+  e.preventDefault(); $("#err").textContent = ""; document.body.classList.add("loading");
+  try {
+    const r = await fetch("/api/scam", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({text: $("#t").value, country: $("#c").value || null})});
+    const j = await r.json(); if (!r.ok) { $("#err").textContent = j.detail || "Check failed"; return; }
+    render(j); waves();
+  } catch (_) { $("#err").textContent = "Network error, try again."; }
+  finally { document.body.classList.remove("loading"); }
+});
+waves();
+</script>
+</body></html>
